@@ -1,0 +1,36 @@
+name: Keep Render backend awake
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'   # 每 5 分鐘（GitHub 最短間隔），時區 UTC
+    - cron: '0 0 1 * *'     # 每月 1 號：heartbeat commit，避免 60 天無活動被停用
+  workflow_dispatch:         # 允許手動觸發
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping backend
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 90 \
+            https://dichengtong-sb-api.onrender.com/ || echo "000")
+          echo "HTTP $code"
+          # 永遠成功，避免冷啟動時回非 200 觸發 GitHub 失敗通知信
+          exit 0
+
+  heartbeat:
+    if: github.event.schedule == '0 0 1 * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          date -u > .last-heartbeat
+          git config user.name  "keepalive-bot"
+          git config user.email "keepalive-bot@users.noreply.github.com"
+          git add .last-heartbeat
+          git commit -m "chore: monthly heartbeat" || echo "nothing to commit"
+          git push
